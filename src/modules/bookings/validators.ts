@@ -73,12 +73,12 @@ export const CreateBookingRequestSchema = z
   })
   .superRefine((data, ctx) => {
     const nights = calculateNightsBetweenDates(data.checkIn, data.checkOut);
-    if (nights < 1) {
+    if (nights < 30) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["checkOut"],
         message:
-          "La fecha de check-out debe ser posterior a la fecha de check-in (mínimo 1 noche).",
+          "I-bita opera exclusivamente estadías de 1 a 6 meses (mínimo 30 noches).",
       });
       return;
     }
@@ -87,7 +87,7 @@ export const CreateBookingRequestSchema = z
         code: z.ZodIssueCode.custom,
         path: ["checkOut"],
         message:
-          "Las reservas temporarias y de Media Estadía tienen un plazo máximo legal de 180 noches (6 meses — Art. 1199 CCyC).",
+          "Las reservas de Media Estadía tienen un plazo máximo legal de 180 noches (6 meses — Art. 1199 CCyC).",
       });
     }
   });

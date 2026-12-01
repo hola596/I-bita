@@ -36,9 +36,13 @@ import { PropertyDateSelectionProvider } from "@/components/booking/PropertyDate
 import { PropertyAvailabilityCalendar } from "@/components/booking/PropertyAvailabilityCalendar";
 import { getHostResponseMetricsSummary } from "@/modules/hosts/response-sla";
 import { HostResponseWindowCard } from "@/components/host/HostResponseWindowCard";
+import { DirectBookingShareBar } from "@/components/properties/DirectBookingShareBar";
+import {
+  formatWifiSpeedLabel,
+  sanitizeWifiSpeedMbps,
+} from "@/lib/format/property";
 import {
   isCryptoPaymentsEnabled,
-  isDemoOrUnsplashProperty,
   JURISDICTION_LABELS,
 } from "@/lib/compliance/feature-flags";
 import { ComplianceInfoTooltip } from "@/components/ui/ComplianceInfoTooltip";
@@ -47,6 +51,7 @@ export const dynamic = "force-dynamic";
 
 interface PropertyMicrositePageProps {
   params: Promise<{ slug: string }>;
+  searchParams?: Promise<{ ref?: string }>;
 }
 
 export async function generateMetadata({
@@ -66,7 +71,7 @@ export async function generateMetadata({
 
   return {
     title: `${property.title} — Reserva Directa en ARS o USDT`,
-    description: `${property.title} en ${property.address_line} (${corridorLabel}). Reservá por día o de 1 a 6 meses con ${property.monthly_discount_pct}% de descuento, ingreso ordenado para el edificio y contrato digital.`,
+    description: `${property.title} en ${property.address_line} (${corridorLabel}). Reservá de 1 a 6 meses con ${property.monthly_discount_pct}% de descuento, validación DNI en portería y contrato digital directo.`,
     alternates: {
       canonical: `/p/${property.slug}`,
     },
@@ -92,8 +97,11 @@ export async function generateMetadata({
 
 export default async function PropertyDirectMicrositePage({
   params,
+  searchParams,
 }: PropertyMicrositePageProps) {
   const { slug } = await params;
+  const resolvedSearch = searchParams ? await searchParams : {};
+  const referralSource = resolvedSearch?.ref?.trim() || null;
   const property = await getPublicPropertyBySlug(slug);
 
   if (!property) {
@@ -101,14 +109,28 @@ export default async function PropertyDirectMicrositePage({
   }
 
   let authenticatedEmail: string | null = null;
+  let isOwnerOrAdmin = false;
   try {
     const supabase = await createSupabaseServerClient();
     const {
       data: { user },
     } = await supabase.auth.getUser();
     authenticatedEmail = user?.email ?? null;
+    if (user) {
+      if (user.id === property.host_id) {
+        isOwnerOrAdmin = true;
+      } else {
+        const { data: prof } = await supabase
+          .from("profiles")
+          .select("role")
+          .eq("id", user.id)
+          .maybeSingle();
+        isOwnerOrAdmin = prof?.role === "SUPERADMIN";
+      }
+    }
   } catch {
     authenticatedEmail = null;
+    isOwnerOrAdmin = false;
   }
 
   const [occupiedRanges, hostResponseMetrics] = await Promise.all([
@@ -132,11 +154,7 @@ export default async function PropertyDirectMicrositePage({
     (req) => req.enabled
   );
   const cryptoEnabled = isCryptoPaymentsEnabled();
-  const isDemoProperty = isDemoOrUnsplashProperty({
-    id: property.id,
-    slug: property.slug,
-    images: property.images,
-  });
+  const cleanWifiSpeedMbps = sanitizeWifiSpeedMbps(property.wifi_speed_mbps);
   const jurisdictionLabel =
     JURISDICTION_LABELS[property.jurisdiccion] ?? property.jurisdiccion;
 
@@ -170,12 +188,12 @@ export default async function PropertyDirectMicrositePage({
           : "Cobros en Pesos Argentinos (ARS) sujetos al procesador de pagos",
         value: true,
       },
-      ...(property.wifi_speed_mbps
+      ...(cleanWifiSpeedMbps
         ? [
           {
             "@type": "LocationFeatureSpecification",
-            name: `Wi-Fi declarado por el anfitrión (${property.wifi_speed_mbps} Mbps)`,
-            value: property.wifi_speed_mbps,
+            name: `Wi-Fi declarado por el anfitrión (${cleanWifiSpeedMbps} Mbps)`,
+            value: cleanWifiSpeedMbps,
           },
         ]
         : []),
@@ -217,13 +235,13 @@ export default async function PropertyDirectMicrositePage({
             </span>
           )}
 
-          {property.wifi_speed_mbps && (
+          {cleanWifiSpeedMbps && (
             <span className="shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-3 py-1 text-xs font-bold">
               <Wifi
                 className="h-3.5 w-3.5 text-[var(--brand-primary)]"
                 aria-hidden="true"
               />
-              <span>Wi-Fi {property.wifi_speed_mbps} Mbps</span>
+              <span>{formatWifiSpeedLabel(cleanWifiSpeedMbps)}</span>
               <ComplianceInfoTooltip
                 label="Alcance sobre velocidad de Wi-Fi"
                 explanation="Velocidad declarada y acreditada por el anfitrión al momento del alta de la unidad."
@@ -236,12 +254,6 @@ export default async function PropertyDirectMicrositePage({
               {property.jurisdiccion === "CABA"
                 ? `RPATT Ley 6255: ${property.numero_registro_turistico}`
                 : `Reg. Turístico: ${property.numero_registro_turistico}`}
-            </span>
-          )}
-
-          {isDemoProperty && (
-            <span className="shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 rounded-full bg-amber-400/95 px-3 py-1 text-xs font-black text-slate-950">
-              Propiedad de demostración · Imágenes ilustrativas
             </span>
           )}
 
@@ -288,6 +300,16 @@ export default async function PropertyDirectMicrositePage({
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
           </a>
         </div>
+
+        {isOwnerOrAdmin && (
+          <DirectBookingShareBar
+            propertyId={property.id}
+            propertySlug={property.slug}
+            propertyTitle={property.title}
+            corridor={property.corridor}
+            variant="detail"
+          />
+        )}
       </header>
 
       {/* Galería Bento de 4 Fotos + Mapa de Ubicación (carrusel deslizante en móvil / grid 4x2 en desktop, CLS = 0) */}
@@ -311,11 +333,6 @@ export default async function PropertyDirectMicrositePage({
           <div className="hidden md:block absolute bottom-3 left-3 rounded-full bg-black/75 px-3 py-1 text-xs font-bold text-white backdrop-blur-xs">
             Vista principal · {property.unit_identifier}
           </div>
-          {isDemoProperty && (
-            <div className="absolute top-3 left-3 rounded-full bg-amber-400/95 px-3 py-1 text-[11px] font-black text-slate-950 shadow-sm">
-              Propiedad de demostración · Imágenes ilustrativas
-            </div>
-          )}
         </div>
 
         <div className="flex gap-3 overflow-x-auto snap-x snap-mandatory no-scrollbar -mx-4 px-4 pb-1 md:contents md:m-0 md:p-0">
@@ -402,8 +419,8 @@ export default async function PropertyDirectMicrositePage({
                       />
                     </span>
                     <span className="text-sm font-extrabold">
-                      {property.wifi_speed_mbps
-                        ? `${property.wifi_speed_mbps} Mbps declarados`
+                      {cleanWifiSpeedMbps
+                        ? `${cleanWifiSpeedMbps} Mbps declarados`
                         : "Declarado por anfitrión"}
                     </span>
                   </div>
@@ -638,6 +655,8 @@ export default async function PropertyDirectMicrositePage({
                 propertyId={property.id}
                 propertySlug={property.slug}
                 propertyTitle={property.title}
+                corridor={property.corridor}
+                referralSource={referralSource}
                 baseCurrency={property.base_currency}
                 nightlyRate={property.nightly_rate}
                 monthlyDiscountPct={property.monthly_discount_pct}

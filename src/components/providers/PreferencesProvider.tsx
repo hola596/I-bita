@@ -11,7 +11,6 @@ import {
 } from "react";
 import { X } from "lucide-react";
 import { Icon3D, type Icon3DName } from "@/components/ui/Icon3D";
-import { isCryptoPaymentsEnabled } from "@/lib/compliance/feature-flags";
 
 export type ThemePreference = "light" | "dark";
 export type ReadingSizePreference = "normal" | "comfortable";
@@ -76,10 +75,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       document.documentElement.dataset.readingSize = resolvedReading;
 
       const savedCurrency = window.localStorage.getItem(CURRENCY_STORAGE_KEY);
-      if (
-        savedCurrency === "ARS" ||
-        (savedCurrency === "USDT" && isCryptoPaymentsEnabled())
-      ) {
+      if (savedCurrency === "ARS" || savedCurrency === "USDT") {
         setCurrencyState(savedCurrency);
       }
 
@@ -154,22 +150,20 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
 
   const setCurrency = useCallback(
     (next: CurrencyPreference, announce = true) => {
-      const resolvedNext: CurrencyPreference =
-        next === "USDT" && !isCryptoPaymentsEnabled() ? "ARS" : next;
-      if (currency === resolvedNext) return;
-      setCurrencyState(resolvedNext);
+      if (currency === next) return;
+      setCurrencyState(next);
       try {
-        window.localStorage.setItem(CURRENCY_STORAGE_KEY, resolvedNext);
+        window.localStorage.setItem(CURRENCY_STORAGE_KEY, next);
       } catch {
         // Sin acción
       }
       if (announce) {
         notify(
-          resolvedNext === "ARS"
+          next === "ARS"
             ? "Precios actualizados a Pesos Argentinos (ARS)."
             : "Precios actualizados a dólares digitales (USDT).",
           "success",
-          resolvedNext === "ARS" ? "card" : "coin"
+          next === "ARS" ? "card" : "coin"
         );
       }
     },

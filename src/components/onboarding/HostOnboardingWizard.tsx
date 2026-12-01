@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { trackEvent } from "@/lib/analytics/track";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
@@ -220,6 +221,18 @@ export function HostOnboardingWizard({
 }: HostOnboardingWizardProps) {
   const router = useRouter();
   const { notify } = usePreferences();
+  const onboardingTrackedRef = useRef(false);
+
+  useEffect(() => {
+    if (onboardingTrackedRef.current) return;
+    onboardingTrackedRef.current = true;
+    trackEvent("host_onboarding_started", {
+      metadata: {
+        isAuthenticated: Boolean(initialUser),
+        approvalStatus: initialApprovalStatus,
+      },
+    });
+  }, [initialUser, initialApprovalStatus]);
   const {
     currentStepIndex,
     direction,

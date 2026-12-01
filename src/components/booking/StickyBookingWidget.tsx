@@ -49,11 +49,15 @@ import { PropertyAvailabilityCalendar } from "./PropertyAvailabilityCalendar";
 import { PartialHoldStatusCard } from "./PartialHoldStatusCard";
 import { isCryptoPaymentsEnabled } from "@/lib/compliance/feature-flags";
 import { ComplianceInfoTooltip } from "@/components/ui/ComplianceInfoTooltip";
+import { trackEvent } from "@/lib/analytics/track";
+import { ACTIVE_CORRIDOR } from "@/config/corridor";
 
 export interface StickyBookingWidgetProps {
   propertyId: string;
   propertySlug: string;
   propertyTitle: string;
+  corridor?: string;
+  referralSource?: string | null;
   baseCurrency: "ARS" | "USD" | "USDT";
   nightlyRate: number;
   monthlyDiscountPct: number;
@@ -90,6 +94,8 @@ function formatMoneyDisplay(amount: string, currency: "ARS" | "USDT"): string {
 export function StickyBookingWidget({
   propertyId,
   propertyTitle,
+  corridor = ACTIVE_CORRIDOR,
+  referralSource = null,
   baseCurrency,
   nightlyRate,
   monthlyDiscountPct,
@@ -119,7 +125,7 @@ export function StickyBookingWidget({
   const initialWindow = useMemo(
     () =>
       dateContext?.initialWindow ??
-      findFirstAvailableWindow(effectiveOccupiedRanges, effectiveTodayYmd, 5),
+      findFirstAvailableWindow(effectiveOccupiedRanges, effectiveTodayYmd, 30),
     [dateContext?.initialWindow, effectiveOccupiedRanges, effectiveTodayYmd]
   );
 
@@ -201,7 +207,7 @@ export function StickyBookingWidget({
     [checkIn, checkOut]
   );
 
-  const isDateRangeValid = nights >= 1 && nights <= 180;
+  const isDateRangeValid = nights >= 30 && nights <= 180;
 
   const overlappingRange = useMemo(() => {
     if (!isDateRangeValid) return null;
@@ -285,15 +291,13 @@ export function StickyBookingWidget({
       setCheckOut(candidateOut);
     }
     setSubmitState({ status: "idle" });
-    if (targetNights >= 30) {
-      notify(
-        `¡Excelente! Activaste ${monthlyDiscountPct}% de descuento por estadía larga.`,
-        "celebration",
-        "trophy"
-      );
-    } else {
-      notify("Calculamos una escapada de 5 noches.", "info", "calendar");
-    }
+    notify(
+      `¡Excelente! Seleccionaste ${Math.round(targetNights / 30)} ${
+        targetNights === 30 ? "mes" : "meses"
+      } con ${monthlyDiscountPct}% de descuento mensual.`,
+      "celebration",
+      "trophy"
+    );
   }
 
   function handleCurrencySwitch(next: BookingPaymentCurrency) {
@@ -352,6 +356,17 @@ export function StickyBookingWidget({
     }
 
     setSubmitState({ status: "submitting" });
+
+    trackEvent("reservation_intent_started", {
+      propertyId,
+      corridor,
+      currency: paymentCurrency,
+      metadata: {
+        nights,
+        adults: declaredAdultsCount,
+        ref: referralSource,
+      },
+    });
 
     const res = await createBookingRequestAction({
       propertyId,
@@ -531,35 +546,31 @@ export function StickyBookingWidget({
                 1. ¿Cuándo querés venir?
               </p>
 
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => applyQuickStayPreset(5)}
-                  className={`min-h-[48px] rounded-xl border px-3 py-2 text-left text-xs transition-colors cursor-pointer ${
-                    !pricing.isMidTerm
-                      ? "border-[var(--brand-primary)] bg-[var(--surface-tint)] font-extrabold"
-                      : "border-[var(--border-subtle)] bg-[var(--bg-secondary)] font-semibold"
-                  }`}
-                >
-                  <span className="block">Escapada · 5 noches</span>
-                  <span className="text-[11px] text-[var(--text-secondary)]">
-                    Tarifa estándar
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => applyQuickStayPreset(45)}
-                  className={`min-h-[48px] rounded-xl border px-3 py-2 text-left text-xs transition-colors cursor-pointer ${
-                    pricing.isMidTerm
-                      ? "border-emerald-600 bg-[var(--badge-consorcio-bg)] font-extrabold text-[var(--badge-consorcio-text)]"
-                      : "border-[var(--border-subtle)] bg-[var(--bg-secondary)] font-semibold"
-                  }`}
-                >
-                  <span className="block">Estadía larga · 45n</span>
-                  <span className="text-[11px] opacity-90">
-                    -{monthlyDiscountPct}% ahorro
-                  </span>
-                </button>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { nights: 30, label: "1 mes", sub: "30 noches" },
+                    { nights: 90, label: "3 meses", sub: "90 noches" },
+                    { nights: 180, label: "6 meses", sub: "180 noches" },
+                  ] as const
+                ).map((preset) => {
+                  const selected = Math.abs(nights - preset.nights) <= 3;
+                  return (
+                    <button
+                      key={preset.nights}
+                      type="button"
+                      onClick={() => applyQuickStayPreset(preset.nights)}
+                      className={`min-h-[48px] rounded-xl border px-2.5 py-2 text-left text-xs transition-colors cursor-pointer ${
+                        selected
+                          ? "border-emerald-600 bg-[var(--badge-consorcio-bg)] font-extrabold text-[var(--badge-consorcio-text)]"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-secondary)] font-semibold hover:border-[var(--brand-primary)]"
+                      }`}
+                    >
+                      <span className="block">{preset.label}</span>
+                      <span className="text-[11px] opacity-85">{preset.sub}</span>
+                    </button>
+                  );
+                })}
               </div>
 
               <div className="grid grid-cols-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-primary)] overflow-hidden">
@@ -650,8 +661,10 @@ export function StickyBookingWidget({
                 className="rounded-2xl border border-red-500/40 bg-red-500/10 p-3 text-xs font-bold text-red-800 dark:text-red-300"
               >
                 {nights < 1
-                  ? "Elegí una fecha de salida posterior a la llegada (mínimo 1 noche)."
-                  : "El máximo por reserva temporaria es de 180 noches (6 meses)."}
+                  ? "Elegí una fecha de salida posterior a la llegada."
+                  : nights < 30
+                    ? "Las estadías en I-bita son exclusivamente de 1 a 6 meses (mínimo 30 noches)."
+                    : "El máximo por reserva de Media Estadía es de 180 noches (6 meses)."}
               </div>
             )}
 
@@ -1473,6 +1486,25 @@ export function StickyBookingWidget({
               ? ` · ${hostResponseSummary.responseRatePct}% a tiempo`
               : ""}
           </p>
+        )}
+        {process.env.NEXT_PUBLIC_SUPPORT_WHATSAPP && (
+          <a
+            href={`https://wa.me/${process.env.NEXT_PUBLIC_SUPPORT_WHATSAPP.replace(/\D/g, "")}?text=${encodeURIComponent(`Hola! Tengo una consulta antes de reservar "${propertyTitle}" en I-bita.`)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() =>
+              trackEvent("whatsapp_contact_clicked", {
+                propertyId,
+                corridor,
+                currency: paymentCurrency,
+                metadata: { source: "property_booking_widget" },
+              })
+            }
+            className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-400 hover:underline"
+          >
+            <Phone className="h-3 w-3" aria-hidden="true" />
+            <span>¿Dudas antes de pagar? Consultar por WhatsApp</span>
+          </a>
         )}
         {!authenticatedEmail && (
           <p>

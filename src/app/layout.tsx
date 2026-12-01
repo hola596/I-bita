@@ -22,11 +22,11 @@ export const metadata: Metadata = {
   metadataBase: new URL(env.NEXT_PUBLIC_APP_URL),
   title: {
     default:
-      "I-bita | Alojamientos en Argentina con precio claro en pesos o USDT",
+      "I-bita | Media estadía (1 a 6 meses) en Argentina · ARS o USDT",
     template: "%s | I-bita Argentina",
   },
   description:
-    "Plataforma tecnológica de publicación, calendario e ingreso ordenado para alquileres temporarios en Argentina. Los contratos se celebran directamente entre Anfitrión y Huésped.",
+    "Plataforma de reserva directa para estadías de 1 a 6 meses con validación DNI en portería, contrato digital directo y cobros claros en Pesos (ARS) o USDT.",
   alternates: {
     canonical: "/",
   },
@@ -51,9 +51,9 @@ export const metadata: Metadata = {
     locale: "es_AR",
     url: env.NEXT_PUBLIC_APP_URL,
     siteName: "I-bita Argentina",
-    title: "I-bita | Plataforma tecnológica de alquileres en Argentina",
+    title: "I-bita | Media estadía (1 a 6 meses) · ARS o USDT",
     description:
-      "Publicación, calendario e ingreso ordenado en portería para alquileres temporarios en Argentina (1 día a 6 meses). I-bita no actúa como inmobiliaria.",
+      "Reserva directa de 1 a 6 meses en Argentina con validación DNI en portería, contrato digital y cobros en Pesos (ARS) o USDT. I-bita no actúa como inmobiliaria.",
   },
 };
 

@@ -50,7 +50,7 @@ export function PropertyDateSelectionProvider({
   }, [occupiedRanges]);
 
   const initialWindow = useMemo(
-    () => findFirstAvailableWindow(liveOccupiedRanges, todayYmd, 5),
+    () => findFirstAvailableWindow(liveOccupiedRanges, todayYmd, 30),
     [liveOccupiedRanges, todayYmd]
   );
 

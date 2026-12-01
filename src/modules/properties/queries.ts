@@ -14,6 +14,7 @@ import {
   type ArgentineJurisdiction,
 } from "@/lib/compliance/feature-flags";
 import { normalizeMidTermPolicy, type MidTermPolicy } from "./mid-term-policy";
+import { sanitizeWifiSpeedMbps } from "@/lib/format/property";
 import {
   isBookingHoldExpired,
   resolveOccupancyKind,
@@ -44,7 +45,7 @@ async function getPublicSupabaseClient() {
  * cumpliendo con AC-1 / AC-2 (AD-5, NFR-4: Zero-Trust Consorcial).
  */
 export const PUBLIC_PROPERTY_COLUMNS =
-  "id, host_id, slug, title, description, corridor, jurisdiccion, numero_registro_turistico, estado_regulatorio, address_line, unit_identifier, max_adults, base_currency, nightly_rate, monthly_discount_pct, absorb_installments_cost, accepts_usdt, wifi_speed_mbps, images, is_published, mid_term_policy, created_at, updated_at" as const;
+  "id, host_id, slug, title, description, corridor, jurisdiccion, numero_registro_turistico, estado_regulatorio, address_line, unit_identifier, max_adults, base_currency, nightly_rate, monthly_discount_pct, absorb_installments_cost, accepts_usdt, wifi_speed_mbps, images, is_published, is_demo, mid_term_policy, created_at, updated_at" as const;
 
 /**
  * Columnas públicas de `public.consortium_configs` para mostrar la insignia
@@ -120,6 +121,7 @@ export interface SafePropertyRecord {
   wifi_speed_mbps: number | null;
   images: PropertyImageItem[];
   is_published: boolean;
+  is_demo: boolean;
   mid_term_policy: MidTermPolicy;
   created_at: string;
   updated_at: string;
@@ -268,18 +270,48 @@ export function sanitizePublicPropertyRow(
     monthly_discount_pct: Number(clone.monthly_discount_pct ?? 15),
     absorb_installments_cost: Boolean(clone.absorb_installments_cost),
     accepts_usdt: Boolean(clone.accepts_usdt ?? true),
-    wifi_speed_mbps:
+    wifi_speed_mbps: sanitizeWifiSpeedMbps(
       clone.wifi_speed_mbps !== null && clone.wifi_speed_mbps !== undefined
         ? Number(clone.wifi_speed_mbps)
-        : null,
+        : null
+    ),
     images: normalizePropertyImages(clone.images, title),
     is_published: Boolean(clone.is_published ?? true),
+    is_demo: Boolean(clone.is_demo ?? false),
     mid_term_policy: normalizeMidTermPolicy(clone.mid_term_policy),
     created_at: String(clone.created_at ?? new Date().toISOString()),
     updated_at: String(clone.updated_at ?? new Date().toISOString()),
     hasEncryptedAccessCode: true,
     consortium_config: safeConsortium,
   };
+}
+
+export function isPubliclyExcludedDemoRecord(prop: {
+  is_demo?: boolean | null;
+  slug?: string | null;
+  title?: string | null;
+  base_currency?: string | null;
+  nightly_rate?: number | null;
+}): boolean {
+  if (prop.is_demo) return true;
+  const slug = String(prop.slug ?? "").toLowerCase();
+  const title = String(prop.title ?? "").toLowerCase();
+  if (/^(demo-|e4s)/.test(slug)) return true;
+  if (
+    title.includes("prueba") ||
+    title.includes("fixture") ||
+    title.includes("demostraci")
+  ) {
+    return true;
+  }
+  if (
+    prop.base_currency === "ARS" &&
+    typeof prop.nightly_rate === "number" &&
+    prop.nightly_rate < 1000
+  ) {
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -319,10 +351,30 @@ export async function getPublicPropertyBySlug(
     consortiumData as unknown as Record<string, unknown> | null
   );
 
-  return sanitizePublicPropertyRow(
+  const sanitized = sanitizePublicPropertyRow(
     data as unknown as Record<string, unknown>,
     consortiumConfig
   );
+
+  if (isPubliclyExcludedDemoRecord(sanitized)) {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser().catch(() => ({ data: { user: null } }));
+    let isOwnerOrAdmin = Boolean(user && user.id === sanitized.host_id);
+    if (!isOwnerOrAdmin && user) {
+      const { data: prof } = await supabase
+        .from("profiles")
+        .select("role")
+        .eq("id", user.id)
+        .maybeSingle();
+      isOwnerOrAdmin = prof?.role === "SUPERADMIN";
+    }
+    if (!isOwnerOrAdmin) {
+      return null;
+    }
+  }
+
+  return sanitized;
 }
 
 /**
@@ -468,6 +520,7 @@ export async function getPropertiesOccupiedDateRangesMap(
  */
 export async function listPublicProperties(filters?: {
   corridor?: PropertyCorridor;
+  includeDemo?: boolean;
 }): Promise<SafePropertyRecord[]> {
   const supabase = await getPublicSupabaseClient();
 
@@ -477,6 +530,10 @@ export async function listPublicProperties(filters?: {
     .eq("is_published", true)
     .eq("estado_regulatorio", "activo")
     .order("created_at", { ascending: false });
+
+  if (!filters?.includeDemo) {
+    query = query.eq("is_demo", false);
+  }
 
   if (filters?.corridor) {
     query = query.eq("corridor", filters.corridor);
@@ -504,10 +561,14 @@ export async function listPublicProperties(filters?: {
     }
   }
 
-  return data.map((row) =>
+  const sanitizedList = data.map((row) =>
     sanitizePublicPropertyRow(
       row as unknown as Record<string, unknown>,
       consortiumByPropId.get(String(row.id)) ?? null
     )
   );
+
+  return filters?.includeDemo
+    ? sanitizedList
+    : sanitizedList.filter((prop) => !isPubliclyExcludedDemoRecord(prop));
 }

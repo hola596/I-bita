@@ -23,7 +23,10 @@ import { getArgentinaTodayYmd } from "@/lib/calendar/availability";
 import { PropertyAvailabilityCalendar } from "@/components/booking/PropertyAvailabilityCalendar";
 import { HostBookingConfirmationsPanel } from "./HostBookingConfirmationsPanel";
 import { HostIdentityReviewsPanel } from "./HostIdentityReviewsPanel";
+import { DirectBookingShareBar } from "./DirectBookingShareBar";
 import type { HostGuestIdentityItem } from "@/modules/kyc/host-review-actions";
+import { trackEvent } from "@/lib/analytics/track";
+import { formatWifiSpeedLabel } from "@/lib/format/property";
 import {
   createPropertyAction,
   updatePropertyAction,
@@ -696,6 +699,16 @@ export function PropertyDashboardClient({
       setFormStatus({ type: "error", message: res.error.message });
       return;
     }
+
+    trackEvent("host_property_submitted", {
+      propertyId: res.data.id,
+      corridor: res.data.corridor,
+      currency: res.data.base_currency === "USDT" ? "USDT" : "ARS",
+      metadata: {
+        slug: res.data.slug,
+        title: res.data.title,
+      },
+    });
 
     setHostProperties((prev) => [res.data, ...prev]);
     setPublicProperties((prev) => [res.data, ...prev]);
@@ -1897,7 +1910,7 @@ export function PropertyDashboardClient({
                                 className="h-3.5 w-3.5"
                                 aria-hidden="true"
                               />
-                              {prop.wifi_speed_mbps} Mbps
+                              {formatWifiSpeedLabel(prop.wifi_speed_mbps)}
                             </span>
                           )}
                           {prop.accepts_usdt && (
@@ -1939,6 +1952,14 @@ export function PropertyDashboardClient({
                             Editar
                           </button>
                         </div>
+
+                        <DirectBookingShareBar
+                          propertyId={prop.id}
+                          propertySlug={prop.slug}
+                          propertyTitle={prop.title}
+                          corridor={prop.corridor}
+                          variant="compact"
+                        />
 
                         <ConsortiumConfigPanel
                           propertyId={prop.id}

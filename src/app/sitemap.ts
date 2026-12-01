@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
 import { env } from "@/env";
+import { ACTIVE_CORRIDOR_CONFIG } from "@/config/corridor";
 import { listPublicProperties } from "@/modules/properties/queries";
 
 export const dynamic = "force-dynamic";
@@ -48,7 +49,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   ];
 
   try {
-    const properties = await listPublicProperties();
+    const properties = await listPublicProperties({
+      corridor: ACTIVE_CORRIDOR_CONFIG.dbCorridor,
+    });
     const propertyRoutes: MetadataRoute.Sitemap = properties.map((prop) => ({
       url: `${baseUrl}/p/${prop.slug}`,
       lastModified: prop.updated_at ? new Date(prop.updated_at) : now,
